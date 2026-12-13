@@ -1,7 +1,8 @@
+import re
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from app.currency_utils import to_float
 from app.db import get_group, insert_expense, list_expenses
 from app.exceptions import swallow
 from app.models import expense_payload
@@ -10,19 +11,22 @@ from app.settlement_engine import settle
 
 router = APIRouter()
 
+# Rupees with exactly two decimals. The length cap keeps the arithmetic bounded.
+_AMOUNT = re.compile(r"([0-9]{1,12})\.([0-9]{2})")
+
 
 def _check_expense(payload, members):
     if not isinstance(payload, dict):
         raise ValueError("body")
     payer = payload.get("payer")
-    if not isinstance(payer, str) or not payer.strip():
-        raise ValueError("payer")
-    payer = payer.strip()
-    if payer not in members:
+    if not isinstance(payer, str) or payer not in members:
         raise ValueError("payer")
     raw_amount = payload.get("amount")
-    amount = to_float(raw_amount)
-    if amount <= 0:
+    match = _AMOUNT.fullmatch(raw_amount) if isinstance(raw_amount, str) else None
+    if match is None:
+        raise ValueError("amount")
+    rupees, paise = int(match[1]), match[2]
+    if rupees == 0 and paise == "00":
         raise ValueError("amount")
     description = payload.get("description") or ""
     if not isinstance(description, str):
@@ -34,12 +38,12 @@ def _check_expense(payload, members):
         raise ValueError("participants")
     cleaned = []
     for person in chosen:
-        if not isinstance(person, str) or person.strip() not in members:
+        if not isinstance(person, str) or person not in members:
             raise ValueError("participant")
-        if person.strip() in cleaned:
+        if person in cleaned:
             raise ValueError("duplicate")
-        cleaned.append(person.strip())
-    return payer, f"{amount:.2f}", description.strip(), cleaned
+        cleaned.append(person)
+    return payer, f"{rupees}.{paise}", description.strip(), cleaned
 
 
 @router.post("/groups/{group_id}/expenses")
