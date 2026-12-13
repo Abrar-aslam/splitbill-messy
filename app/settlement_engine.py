@@ -23,7 +23,7 @@ def _paise_balances(expenses, members):
         total = _paise(expense["amount"])
         participants = expense["participants"] or list(members)
         balances[expense["payer"]] += total
-        for person, share in zip(participants, _split(total, len(participants))):
+        for person, share in zip(participants, _split(total, len(participants)), strict=True):
             balances[person] -= share
     return balances
 

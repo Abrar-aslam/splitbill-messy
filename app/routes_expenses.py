@@ -15,23 +15,17 @@ router = APIRouter()
 _AMOUNT = re.compile(r"([0-9]{1,12})\.([0-9]{2})")
 
 
-def _check_expense(payload, members):
-    if not isinstance(payload, dict):
-        raise ValueError("body")
-    payer = payload.get("payer")
-    if not isinstance(payer, str) or payer not in members:
-        raise ValueError("payer")
-    raw_amount = payload.get("amount")
-    match = _AMOUNT.fullmatch(raw_amount) if isinstance(raw_amount, str) else None
+def _read_amount(raw):
+    match = _AMOUNT.fullmatch(raw) if isinstance(raw, str) else None
     if match is None:
         raise ValueError("amount")
     rupees, paise = int(match[1]), match[2]
     if rupees == 0 and paise == "00":
         raise ValueError("amount")
-    description = payload.get("description") or ""
-    if not isinstance(description, str):
-        raise ValueError("description")
-    chosen = payload.get("participants")
+    return f"{rupees}.{paise}"
+
+
+def _read_participants(chosen, members):
     if chosen is None:
         chosen = list(members)
     if not isinstance(chosen, list) or len(chosen) == 0:
@@ -43,7 +37,21 @@ def _check_expense(payload, members):
         if person in cleaned:
             raise ValueError("duplicate")
         cleaned.append(person)
-    return payer, f"{rupees}.{paise}", description.strip(), cleaned
+    return cleaned
+
+
+def _check_expense(payload, members):
+    if not isinstance(payload, dict):
+        raise ValueError("body")
+    payer = payload.get("payer")
+    if not isinstance(payer, str) or payer not in members:
+        raise ValueError("payer")
+    amount = _read_amount(payload.get("amount"))
+    description = payload.get("description") or ""
+    if not isinstance(description, str):
+        raise ValueError("description")
+    participants = _read_participants(payload.get("participants"), members)
+    return payer, amount, description.strip(), participants
 
 
 @router.post("/groups/{group_id}/expenses")
